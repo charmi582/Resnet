@@ -1,0 +1,13 @@
+torch
+torchvision
+numpy
+scikit-learn
+matplotlib
+seaborn
+pandas
+umap-learn
+tqdm
+Pillow
+datasets
+grad-cam
+opencv-python-headless

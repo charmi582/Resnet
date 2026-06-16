@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ResNet 層級特徵表徵分析 — 實驗報告</title>
+    <style>
+        :root {
+            --bg: #0f0f1a;
+            --card-bg: #1a1a2e;
+            --accent: #6c63ff;
+            --accent2: #e94560;
+            --text: #eaeaea;
+            --text-muted: #8888aa;
+            --border: #2a2a4a;
+            --gradient: linear-gradient(135deg, #6c63ff, #e94560);
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', 'Noto Sans TC', Arial, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.7;
+        }
+        .hero {
+            background: var(--gradient);
+            padding: 60px 40px;
+            text-align: center;
+        }
+        .hero h1 { font-size: 2.2em; font-weight: 700; margin-bottom: 10px; }
+        .hero p { font-size: 1.1em; opacity: 0.9; }
+        .container { max-width: 1200px; margin: 0 auto; padding: 30px 20px; }
+        section { margin-bottom: 50px; }
+        h2 {
+            font-size: 1.6em; margin-bottom: 20px;
+            padding-bottom: 10px; border-bottom: 2px solid var(--accent);
+            display: flex; align-items: center; gap: 10px;
+        }
+        h3 { font-size: 1.2em; margin: 20px 0 12px; color: var(--accent); }
+        table {
+            width: 100%; border-collapse: collapse; margin: 15px 0;
+            background: var(--card-bg); border-radius: 8px; overflow: hidden;
+        }
+        th {
+            background: var(--accent); color: #fff;
+            padding: 12px 15px; text-align: left; font-weight: 600;
+        }
+        td { padding: 10px 15px; border-bottom: 1px solid var(--border); }
+        tr:hover td { background: rgba(108,99,255,0.08); }
+        .plot-gallery {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
+            gap: 20px; margin: 15px 0;
+        }
+        .plot-card {
+            background: var(--card-bg); border-radius: 12px;
+            overflow: hidden; border: 1px solid var(--border);
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .plot-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 8px 25px rgba(108,99,255,0.3);
+        }
+        .plot-card img { width: 100%; display: block; }
+        .plot-card p {
+            padding: 10px 15px; text-align: center;
+            font-size: 0.9em; color: var(--text-muted);
+        }
+        .meta-grid {
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px; margin: 20px 0;
+        }
+        .meta-card {
+            background: var(--card-bg); padding: 20px;
+            border-radius: 10px; text-align: center;
+            border: 1px solid var(--border);
+        }
+        .meta-card .value { font-size: 1.8em; font-weight: 700; color: var(--accent); }
+        .meta-card .label { font-size: 0.85em; color: var(--text-muted); margin-top: 5px; }
+        .framework-box {
+            background: var(--card-bg); padding: 25px; border-radius: 12px;
+            border: 1px solid var(--border); font-family: monospace;
+            white-space: pre; line-height: 1.5; font-size: 0.9em;
+            overflow-x: auto; color: #aaffaa;
+        }
+        footer {
+            text-align: center; padding: 30px;
+            color: var(--text-muted); font-size: 0.85em;
+            border-top: 1px solid var(--border);
+        }
+    </style>
+</head>
+<body>
+
+<div class="hero">
+    <h1>🧠 ResNet 層級特徵表徵分析</h1>
+    <p>Layer-wise Representation Analysis of ResNet for Image Classification</p>
+</div>
+
+<div class="container">
+
+    <!-- ── 實驗資訊 ── -->
+    <section>
+        <h2>📋 實驗資訊</h2>
+        <div class="meta-grid">
+            <div class="meta-card"><div class="value">10</div><div class="label">類別數 Classes</div></div>
+            <div class="meta-card"><div class="value">cuda</div><div class="label">運算裝置 Device</div></div>
+            <div class="meta-card"><div class="value">2026-06-16</div><div class="label">實驗日期 Date</div></div>
+            <div class="meta-card"><div class="value">4</div><div class="label">比較模型數 Models</div></div>
+        </div>
+    </section>
+
+    <!-- ── 研究架構 ── -->
+    <section>
+        <h2>🏗️ 研究架構</h2>
+        <div class="framework-box">Input Image
+      │
+      ▼
+   ResNet (18/50)
+      │
+ ┌────┼────┬────┬────┐
+ ▼    ▼    ▼    ▼    ▼
+L1   L2   L3   L4  FC
+ │    │    │    │
+ ├────┼────┼────┤
+ ▼    ▼    ▼    ▼
+Feature Extraction (GAP)
+      │
+ ┌────┼────────┐
+ ▼    ▼        ▼
+PCA  t-SNE   UMAP
+ │    │        │
+ ▼    ▼        ▼
+Visualization  Classifier (SVM/RF)  Clustering Metrics
+</div>
+    </section>
+
+    <!-- ── 模型分類比較 ── -->
+    <section>
+        <h2>🏆 模型分類性能比較</h2>
+        <table>
+            <thead><tr>
+                <th>Model</th><th>Accuracy</th><th>Precision</th><th>Recall</th><th>F1-score</th>
+            </tr></thead>
+            <tbody>
+        <tr>
+            <td>BaselineCNN</td>
+            <td>1.0000</td>
+            <td>1.0000</td>
+            <td>1.0000</td>
+            <td>1.0000</td>
+        </tr>
+        <tr>
+            <td>VGG16</td>
+            <td>1.0000</td>
+            <td>1.0000</td>
+            <td>1.0000</td>
+            <td>1.0000</td>
+        </tr>
+        <tr>
+            <td>ResNet18</td>
+            <td>1.0000</td>
+            <td>1.0000</td>
+            <td>1.0000</td>
+            <td>1.0000</td>
+        </tr>
+        <tr>
+            <td>ResNet18_Scratch</td>
+            <td>1.0000</td>
+            <td>1.0000</td>
+            <td>1.0000</td>
+            <td>1.0000</td>
+        </tr>
+        <tr>
+            <td>ResNet50</td>
+            <td>1.0000</td>
+            <td>1.0000</td>
+            <td>1.0000</td>
+            <td>1.0000</td>
+        </tr>
+        <tr>
+            <td>ResNet50_Scratch</td>
+            <td>1.0000</td>
+            <td>1.0000</td>
+            <td>1.0000</td>
+            <td>1.0000</td>
+        </tr></tbody>
+        </table>
+    </section>
+
+    <!-- ── 訓練曲線 ── -->
+    <section>
+        <h2>📉 訓練曲線</h2>
+        <div class="plot-gallery"><div class="plot-card"><img src="plots\BaselineCNN_training_history.png" alt="BaselineCNN"><p>BaselineCNN 訓練曲線</p></div>
+<div class="plot-card"><img src="plots\VGG16_training_history.png" alt="VGG16"><p>VGG16 訓練曲線</p></div>
+<div class="plot-card"><img src="plots\ResNet18_training_history.png" alt="ResNet18"><p>ResNet18 訓練曲線</p></div>
+<div class="plot-card"><img src="plots\ResNet18_Scratch_training_history.png" alt="ResNet18_Scratch"><p>ResNet18_Scratch 訓練曲線</p></div>
+<div class="plot-card"><img src="plots\ResNet50_training_history.png" alt="ResNet50"><p>ResNet50 訓練曲線</p></div>
+<div class="plot-card"><img src="plots\ResNet50_Scratch_training_history.png" alt="ResNet50_Scratch"><p>ResNet50_Scratch 訓練曲線</p></div>
+</div>
+    </section>
+
+    <!-- ── 層級特徵空間可視化 ── -->
+    <section>
+        <h2>🎨 層級特徵空間可視化</h2>
+        
+        <h3>ResNet18 — 層級特徵空間可視化</h3>
+        <div class="plot-gallery"><div class="plot-card"><img src="plots\resnet18\Layer1_pca.png" alt="Layer1 pca"><p>Layer1 — PCA</p></div>
+<div class="plot-card"><img src="plots\resnet18\Layer1_tsne.png" alt="Layer1 tsne"><p>Layer1 — TSNE</p></div>
+<div class="plot-card"><img src="plots\resnet18\Layer1_umap.png" alt="Layer1 umap"><p>Layer1 — UMAP</p></div>
+<div class="plot-card"><img src="plots\resnet18\Layer2_pca.png" alt="Layer2 pca"><p>Layer2 — PCA</p></div>
+<div class="plot-card"><img src="plots\resnet18\Layer2_tsne.png" alt="Layer2 tsne"><p>Layer2 — TSNE</p></div>
+<div class="plot-card"><img src="plots\resnet18\Layer2_umap.png" alt="Layer2 umap"><p>Layer2 — UMAP</p></div>
+<div class="plot-card"><img src="plots\resnet18\Layer3_pca.png" alt="Layer3 pca"><p>Layer3 — PCA</p></div>
+<div class="plot-card"><img src="plots\resnet18\Layer3_tsne.png" alt="Layer3 tsne"><p>Layer3 — TSNE</p></div>
+<div class="plot-card"><img src="plots\resnet18\Layer3_umap.png" alt="Layer3 umap"><p>Layer3 — UMAP</p></div>
+<div class="plot-card"><img src="plots\resnet18\Layer4_pca.png" alt="Layer4 pca"><p>Layer4 — PCA</p></div>
+<div class="plot-card"><img src="plots\resnet18\Layer4_tsne.png" alt="Layer4 tsne"><p>Layer4 — TSNE</p></div>
+<div class="plot-card"><img src="plots\resnet18\Layer4_umap.png" alt="Layer4 umap"><p>Layer4 — UMAP</p></div>
+</div>
+        <h3>ResNet50 — 層級特徵空間可視化</h3>
+        <div class="plot-gallery"><div class="plot-card"><img src="plots\resnet50\Layer1_pca.png" alt="Layer1 pca"><p>Layer1 — PCA</p></div>
+<div class="plot-card"><img src="plots\resnet50\Layer1_tsne.png" alt="Layer1 tsne"><p>Layer1 — TSNE</p></div>
+<div class="plot-card"><img src="plots\resnet50\Layer1_umap.png" alt="Layer1 umap"><p>Layer1 — UMAP</p></div>
+<div class="plot-card"><img src="plots\resnet50\Layer2_pca.png" alt="Layer2 pca"><p>Layer2 — PCA</p></div>
+<div class="plot-card"><img src="plots\resnet50\Layer2_tsne.png" alt="Layer2 tsne"><p>Layer2 — TSNE</p></div>
+<div class="plot-card"><img src="plots\resnet50\Layer2_umap.png" alt="Layer2 umap"><p>Layer2 — UMAP</p></div>
+<div class="plot-card"><img src="plots\resnet50\Layer3_pca.png" alt="Layer3 pca"><p>Layer3 — PCA</p></div>
+<div class="plot-card"><img src="plots\resnet50\Layer3_tsne.png" alt="Layer3 tsne"><p>Layer3 — TSNE</p></div>
+<div class="plot-card"><img src="plots\resnet50\Layer3_umap.png" alt="Layer3 umap"><p>Layer3 — UMAP</p></div>
+<div class="plot-card"><img src="plots\resnet50\Layer4_pca.png" alt="Layer4 pca"><p>Layer4 — PCA</p></div>
+<div class="plot-card"><img src="plots\resnet50\Layer4_tsne.png" alt="Layer4 tsne"><p>Layer4 — TSNE</p></div>
+<div class="plot-card"><img src="plots\resnet50\Layer4_umap.png" alt="Layer4 umap"><p>Layer4 — UMAP</p></div>
+</div>
+    </section>
+
+    <!-- ── 分類器評估 ── -->
+    <section>
+        <h2>🎯 層級特徵分類器評估 (SVM / Random Forest)</h2>
+        
+        <h3>ResNet18 — 各層特徵分類性能</h3>
+        <table>
+            <thead><tr>
+                <th>Layer</th><th>Classifier</th><th>Accuracy</th>
+                <th>Precision</th><th>Recall</th><th>F1-score</th>
+            </tr></thead>
+            <tbody>
+            <tr>
+                <td>Layer1</td>
+                <td>SVM (Linear)</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+            </tr>
+            <tr>
+                <td>Layer1</td>
+                <td>SVM (RBF)</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+            </tr>
+            <tr>
+                <td>Layer1</td>
+                <td>Random Forest</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+            </tr>
+            <tr>
+                <td>Layer2</td>
+                <td>SVM (Linear)</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+            </tr>
+            <tr>
+                <td>Layer2</td>
+                <td>SVM (RBF)</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+            </tr>
+            <tr>
+                <td>Layer2</td>
+                <td>Random Forest</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+            </tr>
+            <tr>
+                <td>Layer3</td>
+                <td>SVM (Linear)</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+            </tr>
+            <tr>
+                <td>Layer3</td>
+                <td>SVM (RBF)</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+            </tr>
+            <tr>
+                <td>Layer3</td>
+                <td>Random Forest</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+            </tr>
+            <tr>
+                <td>Layer4</td>
+                <td>SVM (Linear)</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+            </tr>
+            <tr>
+                <td>Layer4</td>
+                <td>SVM (RBF)</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+            </tr>
+            <tr>
+                <td>Layer4</td>
+                <td>Random Forest</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+            </tr></tbody>
+        </table>
+        <h3>ResNet50 — 各層特徵分類性能</h3>
+        <table>
+            <thead><tr>
+                <th>Layer</th><th>Classifier</th><th>Accuracy</th>
+                <th>Precision</th><th>Recall</th><th>F1-score</th>
+            </tr></thead>
+            <tbody>
+            <tr>
+                <td>Layer1</td>
+                <td>SVM (Linear)</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+            </tr>
+            <tr>
+                <td>Layer1</td>
+                <td>SVM (RBF)</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+            </tr>
+            <tr>
+                <td>Layer1</td>
+                <td>Random Forest</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+            </tr>
+            <tr>
+                <td>Layer2</td>
+                <td>SVM (Linear)</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+            </tr>
+            <tr>
+                <td>Layer2</td>
+                <td>SVM (RBF)</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+            </tr>
+            <tr>
+                <td>Layer2</td>
+                <td>Random Forest</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+            </tr>
+            <tr>
+                <td>Layer3</td>
+                <td>SVM (Linear)</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+            </tr>
+            <tr>
+                <td>Layer3</td>
+                <td>SVM (RBF)</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+            </tr>
+            <tr>
+                <td>Layer3</td>
+                <td>Random Forest</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+            </tr>
+            <tr>
+                <td>Layer4</td>
+                <td>SVM (Linear)</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+            </tr>
+            <tr>
+                <td>Layer4</td>
+                <td>SVM (RBF)</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+            </tr>
+            <tr>
+                <td>Layer4</td>
+                <td>Random Forest</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+                <td>1.0000</td>
+            </tr></tbody>
+        </table>
+        <h3>比較圖表</h3>
+        <div class="plot-gallery"><div class="plot-card"><img src="plots\ResNet18_layer_classifier_comparison_F1-score.png" alt="ResNet18 F1-score"><p>ResNet18 — F1-score</p></div>
+<div class="plot-card"><img src="plots\ResNet18_layer_classifier_comparison_Accuracy.png" alt="ResNet18 Accuracy"><p>ResNet18 — Accuracy</p></div>
+<div class="plot-card"><img src="plots\ResNet50_layer_classifier_comparison_F1-score.png" alt="ResNet50 F1-score"><p>ResNet50 — F1-score</p></div>
+<div class="plot-card"><img src="plots\ResNet50_layer_classifier_comparison_Accuracy.png" alt="ResNet50 Accuracy"><p>ResNet50 — Accuracy</p></div>
+</div>
+    </section>
+
+    <!-- ── 聚類品質指標 ── -->
+    <section>
+        <h2>📈 聚類品質指標</h2>
+        
+        <h3>ResNet18 — 聚類品質指標</h3>
+        <table>
+            <thead><tr>
+                <th>Layer</th><th>Silhouette Score ↑</th>
+                <th>Davies-Bouldin Index ↓</th><th>Calinski-Harabasz Index ↑</th>
+            </tr></thead>
+            <tbody>
+            <tr>
+                <td>Layer1</td>
+                <td>0.9230</td>
+                <td>0.1058</td>
+                <td>7287.77</td>
+            </tr>
+            <tr>
+                <td>Layer2</td>
+                <td>0.7527</td>
+                <td>0.3480</td>
+                <td>575.97</td>
+            </tr>
+            <tr>
+                <td>Layer3</td>
+                <td>0.7324</td>
+                <td>0.3829</td>
+                <td>359.27</td>
+            </tr>
+            <tr>
+                <td>Layer4</td>
+                <td>0.7489</td>
+                <td>0.3595</td>
+                <td>377.88</td>
+            </tr></tbody>
+        </table>
+        <h3>ResNet50 — 聚類品質指標</h3>
+        <table>
+            <thead><tr>
+                <th>Layer</th><th>Silhouette Score ↑</th>
+                <th>Davies-Bouldin Index ↓</th><th>Calinski-Harabasz Index ↑</th>
+            </tr></thead>
+            <tbody>
+            <tr>
+                <td>Layer1</td>
+                <td>0.9090</td>
+                <td>0.1258</td>
+                <td>4743.03</td>
+            </tr>
+            <tr>
+                <td>Layer2</td>
+                <td>0.8178</td>
+                <td>0.2554</td>
+                <td>954.04</td>
+            </tr>
+            <tr>
+                <td>Layer3</td>
+                <td>0.7155</td>
+                <td>0.4153</td>
+                <td>279.43</td>
+            </tr>
+            <tr>
+                <td>Layer4</td>
+                <td>0.8659</td>
+                <td>0.1911</td>
+                <td>1279.43</td>
+            </tr></tbody>
+        </table>
+        <div class="plot-gallery"><div class="plot-card"><img src="plots\ResNet18_clustering_metrics.png" alt="ResNet18 clustering"><p>ResNet18 — 聚類品質指標</p></div>
+<div class="plot-card"><img src="plots\ResNet50_clustering_metrics.png" alt="ResNet50 clustering"><p>ResNet50 — 聚類品質指標</p></div>
+</div>
+    </section>
+
+    <!-- ── Grad-CAM 視覺化分析 ── -->
+    <section>
+        <h2>👁️ 類別活化映射 (Grad-CAM) 演化觀察</h2>
+        <div class="plot-gallery" style="grid-template-columns: 1fr;"><div class="plot-card" style="grid-column: span 2;"><img src="plots\GradCAM_Comparison_Corn___Common_rust.png" alt="Grad-CAM Corn___Common_rust"><p>Grad-CAM 對比 (Pretrained vs Scratch) — Corn___Common_rust</p></div>
+<div class="plot-card" style="grid-column: span 2;"><img src="plots\GradCAM_Comparison_Corn___Northern_Leaf_Blight.png" alt="Grad-CAM Corn___Northern_Leaf_Blight"><p>Grad-CAM 對比 (Pretrained vs Scratch) — Corn___Northern_Leaf_Blight</p></div>
+<div class="plot-card" style="grid-column: span 2;"><img src="plots\GradCAM_Comparison_Grape___Black_rot.png" alt="Grad-CAM Grape___Black_rot"><p>Grad-CAM 對比 (Pretrained vs Scratch) — Grape___Black_rot</p></div>
+</div>
+    </section>
+
+</div>
+
+<footer>
+    <p>Generated by ResNet Layer-wise Representation Analysis Framework</p>
+    <p>2026-06-16T10:35:11.471043</p>
+</footer>
+
+</body>
+</html>
